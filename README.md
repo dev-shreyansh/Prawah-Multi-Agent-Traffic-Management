@@ -11,7 +11,7 @@
 
 ---
 
-## 📋 Table of Contents
+##  Table of Contents
 
 - [Project Overview](#-project-overview)
 - [System Architecture](#-system-architecture)
@@ -26,7 +26,7 @@
 
 ---
 
-## 🔬 Project Overview
+##  Project Overview
 
 PRAWAH addresses chronic urban traffic congestion in Bhubaneswar by replacing fixed-time traffic signals with an adaptive, AI-driven control system. The system operates at three levels:
 
