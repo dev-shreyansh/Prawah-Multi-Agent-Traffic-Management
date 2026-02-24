@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# scripts/generate_routes.sh
+# ---------------------------
+# Regenerates the SUMO network and route files from the raw OSM export.
+# Run this if you update map_osm.xml with a new OSM extract.
+#
+# Prerequisites:
+#   - SUMO installed and on PATH (sumo, netconvert, duarouter, randomTrips.py)
+#   - Run from the repo root: bash scripts/generate_routes.sh
+
+set -e
+
+OSM_FILE="simulation/osm_data/map_osm.xml"
+NET_FILE="simulation/sumo_config/bhubaneswar.net.xml"
+TRIPS_FILE="simulation/sumo_config/trips.xml"
+ROUTES_FILE="simulation/sumo_config/bhubaneswar.rou.xml"
+SUMO_CFG="simulation/sumo_config/bhubaneswar.sumocfg"
+
+echo "Step 1: Convert OSM → SUMO network..."
+netconvert \
+  --osm-files "$OSM_FILE" \
+  --output-file "$NET_FILE" \
+  --geometry.remove \
+  --roundabouts.guess \
+  --ramps.guess \
+  --junctions.join \
+  --tls.guess-signals \
+  --tls.discard-simple \
+  --tls.join \
+  --tls.default-type actuated \
+  --verbose
+
+echo "Step 2: Generate random trips..."
+python "$(which randomTrips.py 2>/dev/null || echo $SUMO_HOME/tools/randomTrips.py)" \
+  -n "$NET_FILE" \
+  -o "$TRIPS_FILE" \
+  --begin 0 \
+  --end 1000 \
+  --period 2 \
+  --fringe-factor 10 \
+  --validate
+
+echo "Step 3: Compute routes with duarouter..."
+duarouter \
+  --net-file "$NET_FILE" \
+  --route-files "$TRIPS_FILE" \
+  --output-file "$ROUTES_FILE" \
+  --ignore-errors \
+  --begin 0 \
+  --end 1000 \
+  --verbose
+
+echo "Done! Files generated:"
+echo "  $NET_FILE"
+echo "  $TRIPS_FILE"
+echo "  $ROUTES_FILE"
+echo ""
+echo "Run the simulation with:"
+echo "  python agent/main_controller.py"

@@ -1,0 +1,126 @@
+# System Architecture — PRAWAH
+
+## Overview
+
+PRAWAH is a three-layer system: edge simulation, cloud analytics, and real-time visualisation.
+
+---
+
+## Layer 1: Edge Simulation (Local / Embedded)
+
+### SUMO Traffic Simulator
+
+SUMO (Simulation of Urban MObility) provides a microscopic, second-by-second simulation of all vehicles on the Bhubaneswar road network.
+
+**Network generation pipeline:**
+```
+OpenStreetMap export (map_osm.xml)
+    → netconvert (SUMO tool)
+    → bhubaneswar.net.xml    (topology: nodes, edges, lanes, connections)
+
+Trip demands (trips.xml)
+    → duarouter (SUMO tool)
+    → bhubaneswar.rou.xml    (routes with dynamic user assignment)
+```
+
+**Simulation config (`bhubaneswar.sumocfg`):**
+- Simulation runs from t=0 to t=1000 seconds
+- Network + routes loaded at startup
+- TraCI interface exposed on localhost for Python control
+
+### TraCI Control Loop
+
+`main_controller.py` connects to the running SUMO instance via TraCI (Traffic Control Interface) and:
+
+1. Steps the simulation forward one second at a time
+2. Reads state from each traffic light junction
+3. Passes state to the DRL agent for action selection
+4. Applies the action back to SUMO
+
+### DRL Agent (`model.py`)
+
+A Deep Q-Network (DQN)-style policy network:
+
+```
+State vector (per junction, 8 features):
+  [q_lane_0, q_lane_1, ..., q_lane_N, current_phase, phase_elapsed_time]
+
+Policy network:
+  Linear(8 → 128) → ReLU
+  Linear(128 → 128) → ReLU
+  Linear(128 → 2)               ← Q(s, stay), Q(s, switch)
+
+Action:
+  argmax(Q-values) → 0=Stay | 1=Switch to next phase
+```
+
+> **Note:** The current implementation includes a placeholder agent rule (`if state > 10: switch phase`). The full DQN training loop with experience replay is on the roadmap.
+
+---
+
+## Layer 2: Cloud Analytics (AWS)
+
+### Data Flow
+
+```
+main_controller.py
+    │  POST /ingest  (every 15 simulation seconds)
+    │  Payload: {timestamp, active_intersections,
+    │            total_waiting_vehicles, average_wait_time}
+    ▼
+API Gateway (REST, POST /ingest)
+    │  Lambda proxy integration
+    ▼
+Lambda: PrawahDataIngestion
+    │  Parse body → add PartitionKey + Timestamp
+    │  put_item → DynamoDB
+    ▼
+DynamoDB: PrawahTrafficData
+    Partition key: "METRICS"   (all records share one partition for easy range scan)
+    Sort key: Timestamp (Unix epoch, integer)
+```
+
+### DynamoDB Schema
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `PartitionKey` | String | Always `"METRICS"` |
+| `Timestamp` | Number | Unix epoch (seconds) |
+| `active_intersections` | Number | Count of TLS junctions |
+| `total_waiting_vehicles` | Number | Sum of halting vehicles |
+| `average_wait_time` | Number | Mean wait time (seconds) |
+
+---
+
+## Layer 3: Dashboard
+
+`dashboard/index.html` is a single-file, self-contained web page:
+
+- **Chart.js** renders the rolling 20-point time-series line chart
+- **KPI cards** update every 3 seconds
+- Currently uses simulated data fluctuations for demo
+- Production path: `setInterval` calls `fetch(API_GATEWAY_URL)` → renders latest DynamoDB record
+
+---
+
+## Sequence Diagram
+
+```
+SUMO ←── TraCI ──→ main_controller.py ──→ model.py (DRL)
+                         │
+                    (every 15s)
+                         │ POST JSON
+                         ▼
+                  API Gateway
+                         │
+                         ▼
+                   Lambda Function
+                         │
+                         ▼
+                    DynamoDB
+                         │
+                    (Dashboard queries)
+                         │
+                         ▼
+                   index.html (browser)
+```

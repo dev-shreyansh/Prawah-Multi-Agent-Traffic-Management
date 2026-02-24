@@ -1,0 +1,69 @@
+# Python Environment Setup
+
+This project was developed with **Python 3.12** using a `venv` virtual environment.
+
+## Quick Setup (any platform)
+
+```bash
+# Clone repo
+git clone https://github.com/<your-username>/prawah-traffic.git
+cd prawah-traffic
+
+# Create virtual environment with Python 3.12
+python3.12 -m venv venv
+
+# Activate
+# Linux / macOS
+source venv/bin/activate
+# Windows (PowerShell)
+.\venv\Scripts\Activate.ps1
+
+# Install all dependencies
+pip install -r requirements.txt
+```
+
+## Windows-Specific Notes
+
+The original development environment used:
+
+```
+Python 3.12.10 (Microsoft Store distribution)
+Location: C:\Users\<user>\AppData\Local\Microsoft\WindowsApps\
+           PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0
+```
+
+If you are on Windows and have Python installed via the Microsoft Store, the
+`python3.12` command above will work as-is. For a standalone installer, download
+from https://www.python.org/downloads/release/python-31210/.
+
+## SUMO Installation
+
+SUMO must be installed separately and available on your `PATH`.
+
+| Platform | Instructions |
+|----------|-------------|
+| Windows | Download installer from https://sumo.dlr.de/docs/Downloads.php → add `C:\Program Files (x86)\Eclipse\Sumo\bin` to PATH |
+| Ubuntu/Debian | `sudo apt install sumo sumo-tools sumo-doc` |
+| macOS | `brew install --cask sumo` |
+
+Verify: `sumo --version`
+
+## Environment Variables
+
+Create a `.env` file (never commit this) or export directly:
+
+```bash
+export SUMO_CFG="simulation/sumo_config/bhubaneswar.sumocfg"
+export TRAFFIC_LIGHT_IDS="J1,J2,J3"   # match IDs in your .net.xml
+export API_ENDPOINT="https://xxxx.execute-api.ap-south-1.amazonaws.com/prod/ingest"
+```
+
+## Dependency Notes
+
+| Package | Purpose |
+|---------|---------|
+| `traci` | Python-TraCI interface bundled with SUMO (also on PyPI as `traci`) |
+| `sumolib` | SUMO utility library for reading `.net.xml` files |
+| `torch` | PyTorch for the DRL policy network |
+| `requests` | HTTP client for AWS API Gateway |
+| `boto3` | AWS SDK (optional — for direct DynamoDB access in tests) |

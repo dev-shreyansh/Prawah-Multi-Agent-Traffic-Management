@@ -1,0 +1,123 @@
+# MADRL Deep-Dive — PRAWAH
+
+## What is MADRL?
+
+**Multi-Agent Deep Reinforcement Learning (MADRL)** treats each traffic light junction as an independent agent. Each agent:
+
+- **Observes** only its local traffic state (lane-level data)
+- **Acts** by choosing a signal phase
+- **Learns** from the reward (reduced waiting time)
+- **Shares no weights** with other agents → decentralised, scalable
+
+This is far more scalable than a single centralised agent, because adding a new intersection just means spawning a new `MADRLAgent` instance.
+
+---
+
+## Algorithm: Deep Q-Network (DQN)
+
+PRAWAH uses the **DQN** algorithm (Mnih et al., 2015) with:
+
+| Feature | Status |
+|---------|--------|
+| Experience Replay | ✅ `ReplayBuffer` (10 000 transitions) |
+| ε-greedy exploration | ✅ decays 1.0 → 0.05 over episodes |
+| Bellman target updates | ✅ `Q(s,a) ← r + γ·max Q(s',a')` |
+| Target network | 🔲 planned (soft update τ) |
+| Dueling DQN | 🔲 planned |
+| Priority replay | 🔲 planned |
+
+---
+
+## State, Action, Reward
+
+### State
+
+For each junction, the state vector contains the **waiting time (seconds) of every controlled lane**:
+
+```
+state = (wait_lane_0, wait_lane_1, ..., wait_lane_N)
+```
+
+Waiting time is used as a proxy for queue length — vehicles that have been stationary longest signal the most critical lanes.
+
+### Action Space
+
+| Action index | Meaning |
+|---|---|
+| 0 | Activate Phase 0 (e.g. North-South Green) |
+| 1 | Activate Phase 1 (e.g. N-S Yellow) |
+| 2 | Activate Phase 2 (e.g. East-West Green) |
+| 3 | Activate Phase 3 (e.g. E-W Yellow) |
+
+`NUM_ACTIONS = 4` by default; adjust per junction in `madrl_agent.py`.
+
+### Reward
+
+```
+r(t) = −mean(waiting_time across all controlled lanes at time t)
+```
+
+Minimising waiting time maximises cumulative return.
+
+A **delta reward** variant is also common and often more stable:
+
+```
+r(t) = wait(t-1) − wait(t)    # positive when conditions improve
+```
+
+---
+
+## Training Loop (per episode)
+
+```
+traci.start(SUMO_CMD)
+for each simulation step:
+    for each junction j:
+        s  = get_state(j)
+        a  = agent_j.choose_action(s)      # ε-greedy
+        apply_action(j, a)
+        r  = compute_reward(j)
+        s' = get_state(j)
+        agent_j.store(s, a, r, s', done)
+        agent_j.learn()                    # sample batch → Bellman update
+
+for each agent:
+    agent.decay_epsilon()
+    agent.save("saved_models/<id>_policy.pt")
+traci.close()
+```
+
+---
+
+## Integration with main_controller.py
+
+`main_controller.py` is the **monitoring + cloud reporting** controller. It uses `get_state` and `compute_reward` from `madrl_agent.py` for telemetry payloads but does not run the full training loop.
+
+To use MADRL control in production:
+
+1. Pre-train agents by running `python agent/madrl_agent.py` for N episodes.
+2. Load saved weights in `main_controller.py`:
+   ```python
+   agent = MADRLAgent(state_size, NUM_ACTIONS, junction_id)
+   agent.load(f"saved_models/{junction_id}_policy.pt")
+   agent.epsilon = 0.0  # pure exploitation
+   ```
+3. Call `agent.choose_action(state)` and `apply_action()` inside the control loop.
+
+---
+
+## Environment Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SUMO_CFG` | `../simulation/sumo_config/bhubaneswar.sumocfg` | Path to SUMO config |
+| `TRAFFIC_LIGHT_IDS` | `J1,J2` | Comma-separated junction IDs to control |
+| `API_ENDPOINT` | placeholder | AWS API Gateway URL for cloud telemetry |
+
+---
+
+## References
+
+1. Mnih, V. et al. (2015). *Human-level control through deep reinforcement learning.* Nature 518, 529–533.
+2. Wei, H. et al. (2019). *IntelliLight: A Reinforcement Learning Approach for Intelligent Traffic Light Control.* KDD.
+3. Van der Pol, E. & Oliehoek, F. (2016). *Coordinated Deep Reinforcement Learners for Traffic Light Control.* NIPS Workshop.
